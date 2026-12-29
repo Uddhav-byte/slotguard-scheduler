@@ -213,7 +213,7 @@ export function createBookingAtomic(
   const endIso = toIsoUtc(input.endTime);
   const nowIso = toIsoUtc(now);
   const idempotencyKey = input.idempotencyKey ?? `idem_${crypto.randomUUID()}`;
-  let pendingConflictLog: { reason: string } | null = null;
+  const conflictState: { reason: string | null } = { reason: null };
 
   try {
     const result = runImmediateTransaction(db, () => {
@@ -272,7 +272,7 @@ export function createBookingAtomic(
 
       for (const existingBooking of candidates) {
         if (intervalsOverlap(startIso, endIso, existingBooking.start_time, existingBooking.end_time)) {
-          pendingConflictLog = { reason: 'SLOT_ALREADY_BOOKED' };
+          conflictState.reason = 'SLOT_ALREADY_BOOKED';
           throw new ConflictError(
             'SLOT_ALREADY_BOOKED',
             'This slot was just reserved or overlaps an existing booking.',
@@ -289,7 +289,7 @@ export function createBookingAtomic(
             resource.buffer_minutes,
           )
         ) {
-          pendingConflictLog = { reason: 'BUFFER_WINDOW_VIOLATION' };
+          conflictState.reason = 'BUFFER_WINDOW_VIOLATION';
           throw new ConflictError(
             'BUFFER_WINDOW_VIOLATION',
             `Requires a ${resource.buffer_minutes}-minute turnaround buffer between bookings.`,
@@ -360,13 +360,13 @@ export function createBookingAtomic(
         'Database trigger rejected overlapping booking.',
       );
     }
-    if (pendingConflictLog) {
+    if (conflictState.reason) {
       recordConflictAttempt(db, {
         resourceId: input.resourceId,
         userId: input.userId,
         requestedStart: startIso,
         requestedEnd: endIso,
-        reason: pendingConflictLog.reason,
+        reason: conflictState.reason,
         source: input.source ?? 'api',
         createdAt: nowIso,
       });
@@ -536,7 +536,7 @@ export function rescheduleBookingAtomic(
            JOIN cancellation_policies p ON p.id = r.policy_id
            WHERE r.id = ?`,
         )
-        .get(row.resource_id) as ResourceWithPolicyRow;
+        .get(row.resource_id) as unknown as ResourceWithPolicyRow;
 
       assertWithinOperatingHours(resource, newStartIso, newEndIso);
 

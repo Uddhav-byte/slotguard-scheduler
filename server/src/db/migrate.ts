@@ -6,7 +6,11 @@ import { openDatabase, runImmediateTransaction, type SqliteDb } from './connecti
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
+const localMigrationsDir = path.join(__dirname, 'migrations');
+const sourceMigrationsDir = path.resolve(process.cwd(), 'server/src/db/migrations');
+const MIGRATIONS_DIR = fs.existsSync(localMigrationsDir)
+  ? localMigrationsDir
+  : sourceMigrationsDir;
 
 export function runMigrations(db: SqliteDb): string[] {
   db.exec(`
